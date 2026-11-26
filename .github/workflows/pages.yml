@@ -1,45 +1,76 @@
-# Deploys docs/ to GitHub Pages, on every push to main and every 15 minutes.
-# Each run also writes docs/last-push.json: the time of Jans's latest push to any of his repos,
-# private ones included. Only the time is published, never a repo name. The read-only token
-# (secret PUSH_TOKEN: fine-grained, all repos, Metadata read) never leaves this job.
+# Deploys docs/ to GitHub Pages: on every push to main, and whenever Jans's latest push to any of
+# his repos (private ones included) is newer than the time the live site shows. That time is
+# docs/last-push.json; only the time is published, never a repo name. The read-only token
+# (secret PUSH_TOKEN: fine-grained, all repos, Metadata read) never leaves the check job.
+#
+# The check runs hourly and when the pre-push hook on Jans's Mac asks for it. It takes a few
+# seconds, and when the time hasn't moved nothing is built or deployed.
 name: Deploy
 
 on:
   push:
     branches: [main]
   schedule:
-    - cron: "*/15 * * * *"
+    - cron: "7 * * * *" # off the hour, when GitHub's scheduler is less busy
   workflow_dispatch:
 
 permissions:
   contents: read
-  pages: write
-  id-token: write
 
+# A deploy that has started finishes; a newer run waits for it
 concurrency:
   group: pages
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
-  deploy:
+  check:
     runs-on: ubuntu-latest
+    outputs:
+      at: ${{ steps.push.outputs.at }}
+      changed: ${{ steps.push.outputs.changed }}
+    steps:
+      - name: Latest push
+        id: push
+        env:
+          PUSH_TOKEN: ${{ secrets.PUSH_TOKEN }}
+          REPO_TOKEN: ${{ github.token }}
+        run: |
+          # Without the token, or if GitHub doesn't answer, this repo's last commit stands in
+          at=""
+          if [ -n "$PUSH_TOKEN" ]; then
+            at=$(GH_TOKEN="$PUSH_TOKEN" gh api "/user/repos?affiliation=owner&sort=pushed&per_page=1" --jq '.[0].pushed_at' || true)
+          fi
+          [ -n "$at" ] || at=$(GH_TOKEN="$REPO_TOKEN" gh api "/repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA" --jq '.commit.committer.date')
+
+          # A push to this repo always deploys. Otherwise only a newer time does; if the live
+          # file can't be read, deploy.
+          live=$(curl -fsS --max-time 10 "https://jansbury.com/last-push.json" | jq -r '.at' || true)
+          changed=true
+          if [ "$GITHUB_EVENT_NAME" != "push" ] && [ -n "$live" ] && [ "$live" = "$at" ]; then changed=false; fi
+
+          echo "latest $at, live ${live:-unknown}, deploy $changed"
+          echo "at=$at" >> "$GITHUB_OUTPUT"
+          echo "changed=$changed" >> "$GITHUB_OUTPUT"
+
+  deploy:
+    needs: check
+    if: needs.check.outputs.changed == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
 
-      - name: Latest push
+      - name: Write the push time
         env:
-          GH_TOKEN: ${{ secrets.PUSH_TOKEN }}
+          AT: ${{ needs.check.outputs.at }}
         run: |
-          # Without the token, or if GitHub doesn't answer, this repo's last commit stands in
-          at=""
-          if [ -n "$GH_TOKEN" ]; then
-            at=$(gh api "/user/repos?affiliation=owner&sort=pushed&per_page=1" --jq '.[0].pushed_at' || true)
-          fi
-          [ -n "$at" ] || at=$(git log -1 --format=%cI)
-          echo "{\"at\":\"$at\"}" > docs/last-push.json
+          echo "{\"at\":\"$AT\"}" > docs/last-push.json
           cat docs/last-push.json
 
       - uses: actions/configure-pages@v5
