@@ -1,3 +1,15 @@
+//
+//   ⡟⠯⣉⠉⠉⠉⠉⠉⠉⠉⠉⠉⠉⠉⠉⠉⠉⣉⠽⢻
+//   ⡇⠀⠈⠑⠦⣀⠀⠀⠀⠀⠀⠀⠀⠀⣀⠴⠊⠁⠀⢸
+//   ⡇⠀⠀⠀⠀⠈⠑⡦⣀⠀⠀⣀⢴⡊⠁⠀⠀⠀⠀⢸
+//   ⡇⠀⠀⠀⢀⡴⠊⠀⠈⠑⠊⠁⠀⠈⠢⣀⠀⠀⠀⢸
+//   ⡇⠀⣠⠔⠁⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠈⠳⣄⠀⢸
+//   ⣧⣊⣁⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣑⣼
+//
+// Under the logo there's a line. Open it and there's an envelope's worth of address inside;
+// until then, there isn't one anywhere on the page.
+//
+
 // The signature line, under the handwritten logo. At rest it is a short line made of dots packed
 // together. Hover it (or tap, or focus and press Enter) and the dots drop into dot-matrix letters
 // beneath it, in the same 5x7 grid as the clock. Move away and they climb back into the line.
@@ -10,21 +22,8 @@ const SOCIALS = [
   ["contact", "bW9jLnlydWJzbmFqQG1vb3JsaWFtOm90bGlhbQ=="],
 ];
 
-const GLYPHS = {
-  a: "00000 00000 01110 00001 01111 10001 01111",
-  c: "00000 00000 01110 10001 10000 10001 01110",
-  n: "00000 00000 10110 11001 10001 10001 10001",
-  o: "00000 00000 01110 10001 10001 10001 01110",
-  t: "01000 01000 11100 01000 01000 01001 00110",
-  // for the hint
-  e: "00000 00000 01110 10001 11111 10000 01110",
-  g: "00000 01111 10001 10001 01111 00001 01110",
-  h: "10000 10000 10110 11001 10001 10001 10001",
-  i: "00100 00000 01100 00100 00100 00100 01110",
-  u: "00000 00000 10001 10001 10001 10011 01101",
-  "?": "01110 10001 00001 00010 00100 00000 00100",
-  " ": "00000 00000 00000 00000 00000 00000 00000",
-};
+import { glyph } from "/glyphs.js";
+
 const HINT = "get in touch?"; // what the peek spells; opening the line spells the link's name
 const WORD_GAP = 7;   // empty columns between names
 const LINE_COLS = 32; // length of the resting line, in cells
@@ -36,8 +35,8 @@ const toggle = sign?.querySelector(".sign__line");
 function letterDots(word) {
   const dots = [];
   [...word].forEach((ch, n) => {
-    [...GLYPHS[ch].replace(/ /g, "")].forEach((bit, i) => {
-      if (bit === "1") dots.push([n * 6 + (i % 5), Math.floor(i / 5)]);
+    glyph(ch).forEach((on, i) => {
+      if (on) dots.push([n * 6 + (i % 5), Math.floor(i / 5)]);
     });
   });
   return { dots, cols: word.length * 6 - 1 };
@@ -136,3 +135,17 @@ if (sign) {
   sign.addEventListener("focusout", (e) => { if (!sign.contains(e.relatedTarget)) setOpen(false); });
   document.addEventListener("pointerdown", (e) => { if (!sign.contains(e.target)) setOpen(false); });
 }
+
+// The handwritten logo signs itself again when the pointer comes to it, the pen sweeping left to
+// right as it did when the page loaded (site.css, @keyframes write). Once per visit to it, and not
+// while it's still writing.
+const logo = document.querySelector(".logo");
+const calm = matchMedia("(prefers-reduced-motion: reduce)");
+let writing = null;
+logo?.closest("a")?.addEventListener("pointerenter", (e) => {
+  if (e.pointerType !== "mouse" || calm.matches || writing?.playState === "running") return;
+  writing = logo.animate([
+    { clipPath: "polygon(0 0, 0 0, -12% 100%, -12% 100%)" },
+    { clipPath: "polygon(0 0, 112% 0, 100% 100%, -12% 100%)" },
+  ], { duration: 900, easing: "cubic-bezier(.5, .1, .35, 1)" });
+});

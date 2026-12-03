@@ -60,6 +60,7 @@ if (dots) {
   dots.addEventListener("pointerenter", () => { over = true; played = Date.now(); });
   dots.addEventListener("pointerleave", () => { over = false; played = Date.now(); });
   dots.addEventListener("pointerup", () => { played = Date.now(); });
+  dots.addEventListener("played", () => { played = Date.now(); }); // typing, a click on the clock (eggs.js, clock.js)
   every(DOTS_EVERY, DOTS_EVERY / 2, () => {
     // Left alone, it cycles through its pictures; once someone plays with it, it waits a while
     if (over || Date.now() - played < DOTS_QUIET || dots.classList.contains("is-spelling")) return;

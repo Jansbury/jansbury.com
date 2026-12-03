@@ -1,3 +1,21 @@
+/*
+   ⠀⠀⠀⠀⠀⠀⠀⣀⣀⣠⣇⣀⣀
+   ⠀⠀⠀⢀⡠⠖⠉⠁⠀⠀⡇⠀⠈⠉⠲⢄⡀
+   ⠀⠀⢠⠎⠀⠀⠀⣠⠤⠤⡧⠤⣄⠀⠀⠀⠱⡄
+   ⠀⢠⠇⠀⠀⣠⠋⠀⠀⠀⡇⠀⠀⠙⣄⠀⠀⠸⡄
+   ⠀⢸⠀⠀⠀⡇⠀⠀⠀⠀⡇⠀⠀⠀⢸⠀⠀⠀⡇
+   ⠉⢹⠉⠉⠉⡏⠉⠉⠉⠉⡏⠉⠉⠉⢹⠉⠉⠉⡏⠉
+   ⠀⠘⡆⠀⠀⠙⣄⠀⠀⠀⡇⠀⠀⣠⠋⠀⠀⢰⠃
+   ⠀⠀⠘⢆⠀⠀⠀⠙⠒⠒⡗⠒⠋⠀⠀⠀⡰⠃
+   ⠀⠀⠀⠈⠑⠦⣀⡀⠀⠀⡇⠀⢀⣀⠴⠊⠁
+   ⠀⠀⠀⠀⠀⠀⠀⠉⠉⠉⡏⠉⠉
+
+   A registration mark: the cross printers line every plate up on. This page is printed in two
+   plates, and the second one never quite lines up. How far off depends on how far you are from
+   Auckland, and which way the hour hand is pointing there (clock.js). Each colour change knocks it
+   a little further (palette.js).
+*/
+
 @font-face {
   font-family: "Instrument Serif";
   src: url("/fonts/instrument-serif.woff2") format("woff2");
@@ -83,7 +101,7 @@ body::after {
 }
 a { color: inherit; }
 button { -webkit-tap-highlight-color: transparent; }
-::selection { background: var(--ink); color: var(--field); }
+::selection { background: var(--ink); color: var(--field); text-shadow: var(--ox) var(--oy) 0 var(--ring); } /* selected text prints off register too */
 :focus-visible { outline: 2px solid var(--ink); outline-offset: 6px; }
 
 /* ---------- Home ---------- */
@@ -115,12 +133,13 @@ button { -webkit-tap-highlight-color: transparent; }
 .time__s { display: block; } /* what Jans is up to, on its own line above the place */
 /* Dot-matrix digits (clock.js builds them): 5x7 cells, one em tall */
 /* The digits end on the same right edge as the lines above and below; am/pm hangs just outside it */
-.time__v { font-size: var(--tv); line-height: 1; margin-block: .15em; pointer-events: auto; /* point at it to spell "my local time" (clock.js) */ }
+.time__v { font-size: var(--tv); line-height: 1; margin-block: .15em; pointer-events: auto; /* point at it and the dot grid says Auckland's time; click it and the digits spin (clock.js) */ }
 .dm { display: flex; justify-content: flex-end; gap: .16em; height: 1em; }
 .dm i { display: grid; grid-template-columns: repeat(5, 1fr); grid-template-rows: repeat(7, 1fr); width: .714em; }
 .dm i.colon { grid-template-columns: 1fr; width: .143em; }
 .dm b { border-radius: 50%; background: var(--ink); scale: 0; transition: scale var(--t) var(--ease); }
 .dm b.on { scale: .8; }
+.dm.is-spinning b { transition-duration: 40ms; } /* the reels of a click on the time (clock.js) */
 .dm { position: relative; }
 /* am/pm: two small letters stacked just outside the digits, so the clock itself doesn't move */
 .dm__ap { position: absolute; left: 100%; bottom: 0; margin-left: .12em; display: grid; gap: .06em; }
@@ -323,10 +342,12 @@ button { -webkit-tap-highlight-color: transparent; }
 }
 /* Railway seconds: round in 58.5s, then a wait at 12 while the minute hand jumps */
 @keyframes sweep { 0% { rotate: 0deg; } 97.5%, 100% { rotate: 360deg; } }
-/* The hour and minute hands overshoot a touch and settle, the hour hand a beat behind */
-.hand--m { transition: rotate 650ms cubic-bezier(.3, 1.7, .5, 1); }
-.hand--h { transition: rotate 800ms cubic-bezier(.3, 1.5, .5, 1) 70ms; }
+/* The hour and minute hands ease round, overshoot a hair and settle, the hour hand a beat behind:
+   slow enough to sit with the rest of the page's soft movement rather than snap */
+.hand--m { transition: rotate 1150ms cubic-bezier(.22, 1.18, .36, 1); }
+.hand--h { transition: rotate 1350ms cubic-bezier(.22, 1.14, .36, 1) 110ms; }
 html.is-scrubbing .hand--m, html.is-scrubbing .hand--h, html.is-easing .hand--m, html.is-easing .hand--h { transition: none; } /* dragging and gliding back: they follow at once */
+html.is-lapsing .hand--m, html.is-lapsing .hand--h { transition: rotate 2800ms cubic-bezier(.55, 0, .25, 1); } /* a click on the target: twelve hours, slow off the mark and slow into now (clock.js) */
 @media (prefers-reduced-motion: reduce) { .hand--m, .hand--h { transition: none; } }
 @media (prefers-reduced-motion: reduce) { .hand--s { animation-timing-function: steps(60); } }
 
@@ -360,7 +381,8 @@ html.is-scrubbing .hand--m, html.is-scrubbing .hand--h, html.is-easing .hand--m,
 }
 .dots.is-spelling b { scale: .36; opacity: .22; }
 .dots.is-spelling b.on { scale: .86; opacity: 1; }
-.dots.is-scrolling b { transition-duration: 70ms; transition-delay: 0ms; } /* a scrolling word steps, no wave */
+.dots:is(.is-scrolling, .is-stepping) b { transition-duration: 70ms; transition-delay: 0ms; } /* a scrolling word, the rain: quick steps, no wave */
+.dots.is-playing b { transition-duration: 130ms; transition-delay: 0ms; } /* the waveform's bars, bouncing (eggs.js) */
 @media (prefers-reduced-motion: reduce) { .dots b { transition: none; } }
 
 /* The vertical rule is a day bar: dashed track, solid fill up to now in Auckland */
@@ -556,5 +578,79 @@ html.is-scrubbing .rule--v::after { left: -9px; width: 19px; }
 @media (min-width: 1800px) { html { font-size: 125%; } }
 /* ...but not when the window is short: there isn't the height for larger type */
 @media (min-width: 1800px) and (max-height: 760px) { html { font-size: 100%; } }
+
+/* ---------- Not found (404.html) ----------
+   The logo where it always is; low on the left, the number in the clock's dots with the kiwi beside
+   it, pecking about on the dot grid; under them a line and the way home. */
+.lost {
+  min-height: 100vh; min-height: 100svh;
+  padding: var(--gutter);
+  display: grid; grid-template-columns: auto 1fr; grid-template-rows: auto 1fr auto auto auto;
+  column-gap: clamp(1.5rem, 4vw, 4rem);
+}
+.lost .logo-link { grid-column: 1 / -1; justify-self: start; }
+.lost__code { grid-row: 3; margin: 0; font-size: clamp(4.5rem, 17vw, 13rem); font-weight: 400; }
+.lost__code .dm { justify-content: flex-start; filter: drop-shadow(var(--ox) var(--oy) 0 var(--ring)); }
+.lost .dots { grid-row: 3; grid-column: 2; align-self: end; justify-self: start; width: clamp(4.5rem, 9vw, 8rem); }
+.lost__line { grid-row: 4; grid-column: 1 / -1; margin: clamp(1.5rem, 3vw, 2.5rem) 0 0; max-width: 22ch; font: 400 clamp(1.7rem, 3.4vw, 3rem)/1.05 var(--serif); }
+.lost__home { grid-row: 5; grid-column: 1 / -1; margin: 1rem 0 0; font-size: clamp(1rem, .95rem + .2vw, 1.15rem); }
+.lost__home a { text-underline-offset: .2em; }
+
+/* ---------- Printed: a print run (print.js) ----------
+   Edge to edge on the page, with the trim 10mm in. Crop marks sit just outside the trim at each
+   corner, registration marks in the middle of each side, the inks' colour bar bottom left and the
+   slug bottom right. The registration marks print twice, the second in the ring colour off register
+   by the same offset as the headline, in millimetres. */
+.press { display: none; }
+@media print {
+  @page { margin: 0; }
+  html { print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+  body::after { display: none; } /* the grain is a screen blend; paper brings its own */
+  .pips, .scrub { display: none; }
+  /* Everything is on the page from the start: a print made while it is still assembling isn't missing half of it */
+  .logo, .sign, .l--1, .l--2, .blurb, .target, .rule--v, .vert, .time, .dots { animation: none; }
+
+  .press {
+    --trim: 10mm; --mark: 7mm; --hair: .25mm;
+    --plate-x: calc((var(--tx) + var(--mx)) * .12mm);
+    --plate-y: calc((var(--ty) + var(--my)) * .12mm);
+    display: block; position: fixed; inset: 0; z-index: 20; color: var(--ink-full);
+    font: 6.5pt/1.35 var(--sans); letter-spacing: .02em;
+  }
+  .press > * { position: absolute; }
+
+  /* Crop marks: two hairlines on the trim lines, from the paper's edge to just short of the trim */
+  .press__crop {
+    width: calc(var(--trim) - 2mm); height: calc(var(--trim) - 2mm);
+    background:
+      linear-gradient(currentColor, currentColor) var(--h) / 100% var(--hair) no-repeat,
+      linear-gradient(currentColor, currentColor) var(--v) / var(--hair) 100% no-repeat;
+  }
+  .press__crop--tl { top: 0; left: 0; --h: 0 100%; --v: 100% 0; }
+  .press__crop--tr { top: 0; right: 0; --h: 0 100%; --v: 0 0; }
+  .press__crop--bl { bottom: 0; left: 0; --h: 0 0; --v: 100% 0; }
+  .press__crop--br { bottom: 0; right: 0; --h: 0 0; --v: 0 0; }
+
+  /* Registration marks: a cross through a ring, cut from the ink colour by an SVG mask (a gradient
+     ring that thin breaks up when printed) */
+  .press__reg {
+    width: var(--mark); height: var(--mark);
+    background: currentColor;
+    mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 28 28' fill='none' stroke='%23000' stroke-width='1'%3E%3Ccircle cx='14' cy='14' r='7.5'/%3E%3Cpath d='M14 0v28M0 14h28'/%3E%3C/svg%3E") center / contain no-repeat;
+  }
+  /* The second plate's copy, printed first, so it lies under the ink */
+  .press__reg.is-plate { color: var(--ring); translate: var(--plate-x) var(--plate-y); }
+  .press__reg--t { top: calc((var(--trim) - var(--mark)) / 2); left: calc(50% - var(--mark) / 2); }
+  .press__reg--b { bottom: calc((var(--trim) - var(--mark)) / 2); left: calc(50% - var(--mark) / 2); }
+  .press__reg--l { left: calc((var(--trim) - var(--mark)) / 2); top: calc(50% - var(--mark) / 2); }
+  .press__reg--r { right: calc((var(--trim) - var(--mark)) / 2); top: calc(50% - var(--mark) / 2); }
+
+  /* The colour bar: one patch for each ink */
+  .press__bar { left: calc(var(--trim) + 6mm); bottom: 2.5mm; display: flex; outline: var(--hair) solid currentColor; }
+  .press__bar span { width: 5mm; height: 4mm; }
+
+  /* The slug: what this run is */
+  .press__slug { right: calc(var(--trim) + 6mm); bottom: 2.2mm; max-width: calc(50% - var(--trim) - 12mm); margin: 0; text-align: right; }
+}
 
 /* Still reading the stylesheet? Respect. Every colour above is one of five, and the squares at the top right cycle them. */

@@ -1,3 +1,11 @@
+//
+//   ⣿⣿⣿⣿⠀⠀⡏⠉⠉⢹⠀⠀⡏⠉⠉⢹⠀⠀⡏⠉⠉⢹⠀⠀⡏⠉⠉⢹
+//   ⣿⣿⣿⣿⠀⠀⣇⣀⣀⣸⠀⠀⣇⣀⣀⣸⠀⠀⣇⣀⣀⣸⠀⠀⣇⣀⣀⣸
+//
+// Five squares, one filled: the colour that's up. Press the real ones, top right, and the
+// next one takes its turn.
+//
+
 // Each visit is a new print run: a random palette and a random headline, never the same as the
 // last visit. The three squares top-right step through the rest by hand, and the headline also
 // moves on by itself every few seconds.
@@ -171,6 +179,18 @@ function reprint() {
   startCycle(); // a full pause, then another round
 }
 
+// jans.palette("sky") in the console (main.js) asks for a colour by name; the answer goes back in
+// the same object
+document.addEventListener("set-palette", (e) => {
+  const ask = e.detail;
+  ask.names = [...order];
+  if (!order.includes(ask.name)) return;
+  apply(ask.name);
+  preview(document.querySelector("[data-palette-switch]"));
+  knock();
+  ask.done = true;
+});
+
 document.addEventListener("DOMContentLoaded", () => {
   // Open on a random line, never the one from the last visit
   let lastLine = null;
@@ -179,6 +199,12 @@ document.addEventListener("DOMContentLoaded", () => {
   setLine(fresh[Math.floor(Math.random() * fresh.length)]);
 
   const headline = document.querySelector(".line");
+  // A click (or tap) on the headline moves it on to the next thing Jans does, with the same wipe;
+  // not when the click was to select some of it
+  headline?.addEventListener("click", () => {
+    if (String(getSelection?.() ?? "")) return;
+    setLine((line + 1) % LINES.length, !calm.matches);
+  });
   headline?.addEventListener("pointerenter", () => { held = true; schedule(); });
   headline?.addEventListener("pointerleave", () => { held = false; schedule(); });
   document.addEventListener("visibilitychange", schedule);

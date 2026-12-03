@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en-NZ">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Glyph editor</title>
+<!--
+  For drawing new letters for docs/glyphs.js. Not part of the site: assets/ isn't deployed.
+  Open this file in a browser, click dots on and off, type the character it's for, and copy the
+  line at the bottom into FONT in docs/glyphs.js. Paste an existing line into the box to edit it.
+-->
+<style>
+  :root { --field: #da5328; --ink: #f2ece0; --black: #141414; }
+  * { box-sizing: border-box; }
+  body { margin: 0; min-height: 100svh; background: var(--field); color: var(--ink); font: 16px/1.5 system-ui, sans-serif; display: grid; place-items: center; padding: 1rem; }
+  main { display: grid; gap: 1.5rem; width: min(100%, 26rem); }
+  h1 { font: italic 400 2.4rem/1 Georgia, serif; margin: 0; }
+  .grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: .5rem; width: 15rem; }
+  .grid button { aspect-ratio: 1; border: 0; padding: 0; border-radius: 50%; background: var(--ink); opacity: .22; scale: .6; cursor: pointer; transition: scale 120ms, opacity 120ms; }
+  .grid button[aria-pressed="true"] { opacity: 1; scale: .9; }
+  .grid button:focus-visible { outline: 2px solid var(--black); outline-offset: 2px; }
+  label { display: grid; gap: .25rem; font-size: .9rem; }
+  input { font: 1rem/1.4 ui-monospace, Menlo, monospace; padding: .5rem .6rem; border: 0; border-radius: 4px; background: var(--ink); color: var(--black); width: 100%; }
+  .row { display: flex; gap: .75rem; align-items: end; }
+  .row label:first-child { flex: 0 0 4.5rem; }
+  .row label:last-child { flex: 1; }
+  button.copy, button.clear { font: inherit; border: 0; border-radius: 4px; padding: .55rem 1rem; cursor: pointer; background: var(--black); color: var(--ink); }
+  button.clear { background: transparent; color: var(--ink); text-decoration: underline; padding-inline: .25rem; }
+  output { font: .95rem/1.4 ui-monospace, Menlo, monospace; word-break: break-all; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Glyph editor</h1>
+  <div class="grid" role="group" aria-label="5 by 7 dots"></div>
+  <div class="row">
+    <label>Character <input id="char" maxlength="1" autocomplete="off" spellcheck="false"></label>
+    <label>Rows <input id="rows" autocomplete="off" spellcheck="false" placeholder="01110 10001 …"></label>
+  </div>
+  <div class="row">
+    <button class="copy" type="button">Copy line</button>
+    <button class="clear" type="button">Clear</button>
+  </div>
+  <output id="line" aria-live="polite"></output>
+</main>
+<script>
+  const grid = document.querySelector(".grid");
+  const rowsIn = document.getElementById("rows");
+  const charIn = document.getElementById("char");
+  const out = document.getElementById("line");
+  const cells = Array.from({ length: 35 }, (_, i) => {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.setAttribute("aria-pressed", "false");
+    b.setAttribute("aria-label", `Row ${Math.floor(i / 5) + 1}, dot ${(i % 5) + 1}`);
+    b.addEventListener("click", () => { b.setAttribute("aria-pressed", String(b.getAttribute("aria-pressed") !== "true")); update(); });
+    grid.append(b);
+    return b;
+  });
+  const rows = () => cells.map((b) => (b.getAttribute("aria-pressed") === "true" ? "1" : "0")).join("").match(/.{5}/g).join(" ");
+  // The line as it goes in FONT: letters and digits as bare keys, anything else in quotes
+  const line = () => {
+    const ch = charIn.value;
+    const key = !ch ? "?" : /^[a-z0-9]$/i.test(ch) ? ch : JSON.stringify(ch);
+    return `${key}: "${rows()}",`;
+  };
+  function update() {
+    rowsIn.value = rows();
+    out.textContent = line();
+  }
+  rowsIn.addEventListener("input", () => {
+    const bits = rowsIn.value.replace(/[^01]/g, "");
+    if (bits.length !== 35) return;
+    cells.forEach((b, i) => b.setAttribute("aria-pressed", String(bits[i] === "1")));
+    out.textContent = line();
+  });
+  charIn.addEventListener("input", () => { out.textContent = line(); });
+  document.querySelector(".clear").addEventListener("click", () => { cells.forEach((b) => b.setAttribute("aria-pressed", "false")); update(); });
+  document.querySelector(".copy").addEventListener("click", async () => {
+    try { await navigator.clipboard.writeText(out.textContent); }
+    catch { getSelection().selectAllChildren(out); } // no clipboard access: selected, ready to copy by hand
+  });
+  update();
+</script>
+</body>
+</html>

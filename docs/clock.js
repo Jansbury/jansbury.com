@@ -1,3 +1,16 @@
+//
+//   ⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⢀⠀⠀⠀⡄⠀⠀⡀
+//   ⠀⠀⠀⠀⠀⠀⠀⢀⡀⠀⠈⣆⠀⠀⡇⠀⣰⠁⠀⢀⡀
+//   ⠀⠀⠀⠀⠀⠀⠀⠀⠙⢦⡀⠘⠀⠀⠁⠀⠃⢀⡴⠋
+//   ⠀⠀⠀⠀⠀⠀⠓⠢⢄⠀⢀⣴⣿⣿⣿⣿⣦⡀⠀⡠⠔⠚
+//   ⠀⠀⠀⠀⠀⣀⣀⣀⡀⠀⣾⣿⣿⣿⣿⣿⣿⣷⠀⣀⣀⣀⡀
+//   ⠉⠉⡉⢉⠉⡉⢉⠉⡉⢉⠉⡉⢉⠉⡉⢉⠉⡉⢉⠉⡉⢉⠉⡉⢉⠉⠉⠉
+//
+// Auckland is one of the first cities on Earth to see each new day. By the time most of the
+// world wakes up, it's already been light here for hours, which is why the clock below says
+// "ahead" so often.
+//
+
 // Two clocks. The digital one bottom-right is always Auckland, where Jans is; the hands on the
 // target show the visitor's own time, labelled with their city. The vertical rule fills over the Auckland day, and dragging
 // it (or focusing it and using the arrow keys) scrubs all of it. The IANA zone handles NZ
@@ -7,6 +20,8 @@
 // distance between the visitor and Auckland (further away in hours, further off), in the direction
 // Auckland's hour hand points, so the page prints differently for every visitor and turns slowly
 // through the day.
+import { bits, glyph, GLYPHS } from "/glyphs.js";
+
 const ZONE = "Pacific/Auckland";
 const NIGHT_FROM = 23;  // Auckland counts as asleep from 23:00...
 const NIGHT_UNTIL = 7;  // ...until 07:00
@@ -91,36 +106,24 @@ function away(ms) {
 
 // Auckland time is drawn as a 5x7 dot matrix, in the same round dots as the dot grid.
 // The dots stay in place and switch on and off, so digits morph into each other.
-const bits = (rows) => [...rows.replace(/ /g, "")].map((bit) => bit === "1");
-const GLYPHS = [
-  "01110 10001 10001 10001 10001 10001 01110",
-  "00100 01100 00100 00100 00100 00100 01110",
-  "01110 10001 00001 00010 00100 01000 11111",
-  "11111 00010 00100 00010 00001 10001 01110",
-  "00010 00110 01010 10010 11111 00010 00010",
-  "11111 10000 11110 00001 00001 10001 01110",
-  "00110 01000 10000 11110 10001 10001 01110",
-  "11111 00001 00010 00100 01000 01000 01000",
-  "01110 10001 10001 01110 10001 10001 01110",
-  "01110 10001 10001 01111 00001 00010 01100",
-].map(bits);
 const COLON = bits("0 0 1 0 1 0 0");
 const BLANK = bits("0".repeat(35)); // the tens of the hour, from 1 to 9 o'clock
-// am and pm, as two small letters stacked beside the digits
-const LETTERS = {
-  A: bits("01110 10001 10001 11111 10001 10001 10001"),
-  P: bits("11110 10001 10001 11110 10000 10000 10000"),
-  M: bits("10001 11011 10101 10101 10001 10001 10001"),
-  H: bits("10001 10001 10001 11111 10001 10001 10001"),
-  D: bits("11110 10001 10001 10001 10001 10001 11110"),
-};
+// am and pm (and D H for a long commit count), as two small letters stacked beside the digits; a
+// space leaves them blank
+const LETTERS = Object.fromEntries([..."APMHD "].map((c) => [c, glyph(c)]));
+const NO_COLON = bits("0".repeat(7));
 
 // 12-hour time, as Auckland says it: "7:05pm"
 const twelve = (h) => h % 12 || 12;
 const say = (h, m) => `${twelve(h)}:${pad(m)}${h < 12 ? "am" : "pm"}`;
 
+const SPIN_STEP = 55;   // ms per number on a rolling reel
+const SPIN_FIRST = 520; // ms until the first reel stops
+const SPIN_NEXT = 210;  // ms between the reels stopping
+
 // Builds the matrix inside `el` and returns a function that draws on it: four digits (a space is
-// blank), two small letters beside them, and the same thing as text for screen readers.
+// blank), with or without the colon between them, two small letters beside them, and the same thing
+// as text for screen readers.
 function createMatrix(el) {
   const spoken = document.createElement("span"); // the time as text, for screen readers
   spoken.className = "sr";
@@ -136,7 +139,7 @@ function createMatrix(el) {
   };
   const light = (cells, pattern) => cells.forEach((b, i) => b.classList.toggle("on", pattern[i]));
   const digits = [glyph(35), glyph(35)];
-  light(glyph(7, "colon"), COLON);
+  const colon = glyph(7, "colon");
   digits.push(glyph(35), glyph(35));
   const ap = document.createElement("span");
   ap.className = "dm__ap";
@@ -149,45 +152,66 @@ function createMatrix(el) {
   matrix.append(ap);
   el.replaceChildren(spoken, matrix);
 
-  return (four, top, bottom, text) => {
+  let shown = "    "; // the four digits last drawn, which a spin lands on
+  let spinning = 0;
+  const digit = (n, d) => light(digits[n], d === " " ? BLANK : GLYPHS[d]);
+  const draw = (four, top, bottom, text, withColon = true) => {
     if (spoken.textContent === text) return;
     spoken.textContent = text;
-    [...four].forEach((d, n) => light(digits[n], d === " " ? BLANK : GLYPHS[d]));
+    shown = four;
+    [...four].forEach((d, n) => { if (!spinning) digit(n, d); });
+    light(colon, withColon ? COLON : NO_COLON);
     light(half[0], LETTERS[top]);
     light(half[1], LETTERS[bottom]);
   };
+  // A click spins the digits like a slot machine's reels: all four roll, and they stop one at a
+  // time, left to right, on whatever the clock says by then. The screen reader text never changes.
+  draw.spin = () => {
+    if (spinning) return;
+    matrix.classList.add("is-spinning");
+    const start = performance.now();
+    const roll = Math.floor(Math.random() * 10);
+    spinning = setInterval(() => {
+      const t = performance.now() - start;
+      let rolling = 0;
+      [...shown].forEach((d, n) => {
+        if (t < SPIN_FIRST + n * SPIN_NEXT) { rolling++; digit(n, String((roll + Math.floor(t / SPIN_STEP) + n * 3) % 10)); }
+        else digit(n, d);
+      });
+      if (!rolling) { clearInterval(spinning); spinning = 0; matrix.classList.remove("is-spinning"); }
+    }, SPIN_STEP);
+  };
+  return draw;
 }
 const draw = timeEl ? createMatrix(timeEl) : null;
 const drawTime = (h, m) =>
   draw(String(twelve(h)).padStart(2, " ") + pad(m), h < 12 ? "A" : "P", "M", say(h, m));
 
-// Someone in New Zealand already knows the time here, so for them the clock counts the time since
-// Jans last pushed code, to any of his repos: hours and minutes (H M beside the digits), and past
-// 99 hours, days and hours (D H). The deploy writes the time into last-push.json
-// (.github/workflows/pages.yml). Until it arrives, or if it can't be read, the clock stays a clock.
-// Overseas visitors need the clock, so for them the count is a hidden extra: hover the time, or tap it
-// on a touch screen (a second tap brings the time back).
+// The digits count the minutes since Jans last pushed code, to any of his repos, going up one a
+// minute: "37", "38"... Past 9999 minutes (about a week), days and hours instead, with D H beside
+// them. The deploy writes the time into last-push.json (.github/workflows/pages.yml). Until it
+// arrives, or if it can't be read, the digits are Auckland's time. Auckland's time is still there:
+// in words above the digits, and in the digits themselves while the day bar is dragged.
 let pushed = 0;
-let peeking = false;
-const countsUp = () => (IN_NZ || peeking) && pushed > 0;
-{
+if (box) { // only a page with the clock on it asks
   fetch("/last-push.json", { cache: "no-cache" })
     .then((res) => (res.ok ? res.json() : null))
     .then((data) => { pushed = Date.parse(data?.at) || 0; if (pushed) render(); })
     .catch(() => { /* no file yet: Auckland time it is */ });
 }
 const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
+// Draws the count and returns the line that goes under it
+const MAX_MINUTES = 9999; // as many as four digits hold
 function drawSince(now) {
   const mins = Math.max(0, Math.floor((now - pushed) / 60_000));
-  const h = Math.floor(mins / 60);
-  if (h < 100) {
-    draw(String(h).padStart(2, " ") + pad(mins % 60), "H", "M",
-      `${h ? plural(h, "hour") + " " : ""}${plural(mins % 60, "minute")} since my last git commit`);
-  } else {
-    const d = Math.min(99, Math.floor(h / 24));
-    draw(String(d).padStart(2, " ") + pad(h % 24), "D", "H",
-      `${plural(d, "day")} ${plural(h % 24, "hour")} since my last git commit`);
+  if (mins <= MAX_MINUTES) {
+    draw(String(mins).padStart(4, " "), " ", " ", `${plural(mins, "minute")} since my last git commit`, false);
+    return mins === 1 ? "Minute since my last git commit" : "Minutes since my last git commit";
   }
+  const h = Math.floor(mins / 60);
+  const d = Math.min(99, Math.floor(h / 24));
+  draw(String(d).padStart(2, " ") + pad(h % 24), "D", "H", `${plural(d, "day")} ${plural(h % 24, "hour")} since my last git commit`, false);
+  return "Days and hours since my last git commit";
 }
 
 // The temperature in Auckland now, from Open-Meteo (free, no key, sends nothing about the visitor:
@@ -223,6 +247,20 @@ const US_ZONE = /^(America\/(New_York|Chicago|Denver|Los_Angeles|Phoenix|Anchora
 const region = (navigator.languages ?? [navigator.language])
   .map((tag) => { try { return new Intl.Locale(tag).region; } catch { return undefined; } })
   .find(Boolean);
+// For visitors in New Zealand, the temperature as the weather it is: what you'd wear out the door.
+// Jandals are what the rest of the world calls flip-flops; a jersey is a jumper.
+const WEATHER_WORDS = [
+  [26, "Scorcher"],
+  [20, "Jandal weather"],
+  [15, "Hoodie weather"],
+  [10, "Jersey weather"],
+  [-Infinity, "Beanie weather"],
+];
+function weatherFor(t) {
+  const n = Math.round(t);
+  return `${WEATHER_WORDS.find(([from]) => n >= from)[1]}, ${n}°`;
+}
+
 // Someone in New Zealand lives in °C, whatever language their browser is set to
 const fahrenheit = !IN_NZ && (region ? FAHRENHEIT.has(region) : US_ZONE.test(zone));
 async function checkWeather() {
@@ -281,7 +319,33 @@ function showFourTwenty(on) {
   if (on) { turn("hr", 4 * 30 + 10); turn("mn", 20 * 6); grid?.dispatchEvent(new CustomEvent("scroll-word", { detail: "somewhere" })); }
   else { setHands(new Date(Date.now() + shift)); grid?.dispatchEvent(new Event("stop-word")); }
 }
+// A click on the target (a double tap on touch screens, where one tap is 4:20) runs a time-lapse:
+// the hands whirl through a whole twelve hours, the minute hand round twelve times to the hour
+// hand's once, and settle back on now. The dot grid says what just happened.
+const LAPSE = 2800; // ms; site.css times the whirl to match
+let lapsing = false;
+function timeLapse() {
+  if (lapsing || still.matches) return;
+  lapsing = true;
+  fourTwenty = false;
+  root.classList.add("is-lapsing");
+  const now = new Date(Date.now() + shift);
+  const lap = (name, deg, laps) => {
+    turn(name, deg); // lands on now the short way...
+    turned[name] += laps * 360; // ...then goes the long way, laps times round
+    root.style.setProperty(`--${name}`, `${turned[name]}deg`);
+  };
+  lap("hr", ((now.getHours() % 12) + now.getMinutes() / 60) * 30, 1);
+  lap("mn", now.getMinutes() * 6, 12);
+  document.querySelector(".dots")?.dispatchEvent(new CustomEvent("scroll-word", { detail: "time flies" }));
+  setTimeout(() => { root.classList.remove("is-lapsing"); lapsing = false; render(); }, LAPSE);
+}
+
 if (face) {
+  let lastPointer = "";
+  face.addEventListener("pointerdown", (e) => { lastPointer = e.pointerType; });
+  face.addEventListener("click", () => { if (lastPointer === "mouse") timeLapse(); });
+  face.addEventListener("dblclick", () => { if (lastPointer !== "mouse") timeLapse(); });
   face.addEventListener("pointerenter", (e) => { if (e.pointerType === "mouse") showFourTwenty(true); });
   face.addEventListener("pointerleave", (e) => { if (e.pointerType === "mouse") showFourTwenty(false); });
   face.addEventListener("pointerup", (e) => { if (e.pointerType !== "mouse") showFourTwenty(!fourTwenty); });
@@ -303,10 +367,10 @@ let easing = 0;
 const WORK_FROM = 9;   // 09:00...
 const WORK_UNTIL = 17; // ...to 17:00, Monday to Friday
 function doing(a, night) {
-  if (night) return "Asleep in";
+  if (night) return "Asleep";
   const day = new Date(Date.UTC(a.y, a.mo - 1, a.d)).getUTCDay(); // 0 Sunday ... 6 Saturday
-  if (day === 0 || day === 6) return "Enjoying the weekend in";
-  if (a.h >= WORK_FROM && a.h < WORK_UNTIL) return "At work in";
+  if (day === 0 || day === 6) return "Enjoying the weekend";
+  if (a.h >= WORK_FROM && a.h < WORK_UNTIL) return "At work";
   return "";
 }
 
@@ -317,7 +381,7 @@ function render() {
   const apart = gap(now, a);
 
   // Hands: the visitor's local time
-  if (!handsHeld && !fourTwenty) setHands(now);
+  if (!handsHeld && !fourTwenty && !lapsing) setHands(now);
   root.style.setProperty("--day", (minute / DAY).toFixed(4));
 
   // The plate (site.css turns units into pixels for the screen size)
@@ -336,27 +400,43 @@ function render() {
   if (box) {
     // Live time only: a scrubbed hour shouldn't show today's temperature
     const temp = temperature === null || shift ? "" : `, ${Math.round(temperature)}°C`;
-    const counting = countsUp() && !shift;
-    if (counting) drawSince(Date.now());
-    else drawTime(a.h, a.m);
+    // The digits count since the last commit; while the day bar is dragged they're the dragged-to
+    // Auckland time instead, and if the commit time never arrived they're the time now
+    const counting = pushed > 0 && !shift;
+    const counted = counting ? drawSince(Date.now()) : (drawTime(a.h, a.m), "");
+
+    // Above the digits: what Jans is likely up to, on its own line, then where and when.
+    // In New Zealand "auckland" already hangs under the target, so the place isn't said twice and
+    // the temperature comes as the weather a Kiwi would call it. Elsewhere it's Auckland's time in
+    // words (the digits are busy counting), or just the place when the digits show the time.
     const status = doing(a, night);
-    const line = document.createElement("span"); // its own line; the smallest screens leave it out (site.css)
-    line.className = "time__s";
-    line.textContent = status;
-    labelEl.replaceChildren(...(status ? [line] : []), "Auckland, NZ" + temp);
-    root.style.setProperty("--k-extra", status ? 1 : 0); // the extra line, so the layouts make room (site.css)
-    // While the slider is away from now, the line says how far it has gone, and for visitors
-    // elsewhere what time that is for them, on one line so the clock doesn't jump, so a dragged clock always reads as "later" or "earlier"
-    diffEl.textContent = shift
-      ? away(shift) + (apart.offset !== 0 ? `, ${say(now.getHours(), now.getMinutes())} for you` : "")
-      : inWords(apart) + (temperature === null || !fahrenheit
-        ? "" : `\n${Math.round(temperature)}°C is ${Math.round(temperature * 9 / 5 + 32)}°F to you`);
-    if (counting && IN_NZ) diffEl.textContent = "Since my last git commit"; // says what the digits count
-    // Overseas the count is a peek, so its caption keeps the usual line's type and number of lines:
-    // the clock doesn't jump as it swaps
-    else if (counting) diffEl.textContent = "Since my last git commit" + "\n\u00a0".repeat(diffEl.textContent.split("\n").length - 1);
+    const line = (text) => { // its own line; the smallest screens leave it out (site.css)
+      const el = document.createElement("span");
+      el.className = "time__s";
+      el.textContent = text;
+      return el;
+    };
+    const where = IN_NZ
+      ? (temperature === null || shift ? "" : weatherFor(temperature))
+      : (counting ? `${say(a.h, a.m)} in Auckland` : "Auckland, NZ") + temp;
+    if (status && where) labelEl.replaceChildren(line(status), where);
+    else labelEl.replaceChildren(status || where || "Kia ora");
+    root.style.setProperty("--k-extra", status && where ? 1 : 0); // the extra line, so the layouts make room (site.css)
+
+    // Under the digits: what they count, how far Auckland is from the visitor, and °F for those who
+    // think in it. While the day bar is dragged, how far it has gone instead ("In 5hr", "2½hr ago")
+    // and what time that is for visitors elsewhere, padded to the same number of lines so the clock
+    // doesn't jump.
+    const resting = [
+      counted,
+      inWords(apart),
+      temperature === null || !fahrenheit ? "" : `${Math.round(temperature)}°C is ${Math.round(temperature * 9 / 5 + 32)}°F to you`,
+    ].filter(Boolean);
+    const dragged = away(shift) + (apart.offset !== 0 ? `, ${say(now.getHours(), now.getMinutes())} for you` : "");
+    const lines = shift ? [dragged, ...Array(Math.max(0, resting.length - 1)).fill(" ")] : resting;
+    diffEl.textContent = lines.join("\n");
     // Lines past the first, so the narrow layout can make room for them (site.css)
-    root.style.setProperty("--diff-extra", diffEl.textContent.split("\n").length - 1);
+    root.style.setProperty("--diff-extra", Math.max(0, lines.length - 1));
     box.hidden = false;
   }
 }
@@ -368,7 +448,7 @@ function everyMinute() {
   clearTimeout(minuteTimer);
   if (document.hidden) return;
   render();
-  checkWeather();
+  if (box) checkWeather();
   minuteTimer = setTimeout(everyMinute, 60_000 - (Date.now() % 60_000) + 50);
 }
 everyMinute();
@@ -438,17 +518,41 @@ if (handle) {
 
 // Still here? The seconds hand has been going round the whole time you've been reading.
 
-// Pointing at the digital time spells out what it is on the dot grid
+// Pointing at the digits scrolls Auckland's time across the dot grid: "it's 5:06pm here"
 if (timeEl) {
   const grid = document.querySelector(".dots");
-  // Overseas, the digits also swap to the commit count while pointed at; on touch, a tap swaps them
-  // and a second tap (or one anywhere else) brings the time back
-  const word = IN_NZ ? "my local time" : "my last commit";
-  const peek = (on) => { if (IN_NZ || peeking === on) return; peeking = on; render(); };
-  timeEl.addEventListener("pointerenter", (e) => { if (e.pointerType === "mouse") { peek(true); grid?.dispatchEvent(new CustomEvent("scroll-word", { detail: word })); } });
-  timeEl.addEventListener("pointerleave", (e) => { if (e.pointerType === "mouse") { peek(false); grid?.dispatchEvent(new Event("stop-word")); } });
-  timeEl.addEventListener("pointerup", (e) => { if (e.pointerType !== "mouse") peek(!peeking); });
-  document.addEventListener("pointerdown", (e) => { if (e.pointerType !== "mouse" && !timeEl.contains(e.target)) peek(false); });
+  timeEl.addEventListener("pointerenter", (e) => {
+    if (e.pointerType !== "mouse") return;
+    const a = auckland(new Date(Date.now() + shift));
+    grid?.dispatchEvent(new CustomEvent("scroll-word", { detail: `it's ${say(a.h, a.m)} here` }));
+  });
+  timeEl.addEventListener("pointerleave", (e) => { if (e.pointerType === "mouse") grid?.dispatchEvent(new Event("stop-word")); });
+
+  // Clicking (or tapping) the time spins its digits, and the dot grid draws Auckland's time as a
+  // clock face: the rim, and the two hands from the middle
+  timeEl.addEventListener("click", () => {
+    if (!still.matches) draw?.spin();
+    grid?.dispatchEvent(new CustomEvent("picture", { detail: { dots: clockFace(auckland(new Date(Date.now() + shift))), hold: 3200 } }));
+    grid?.dispatchEvent(new Event("played"));
+  });
+}
+
+// The 15 by 15 dot grid as a clock face at Auckland time `a`
+function clockFace(a) {
+  const SIZE = 15, mid = (SIZE - 1) / 2;
+  const on = new Set();
+  const dot = (x, y) => on.add(Math.round(y) * SIZE + Math.round(x));
+  for (let i = 0; i < 360; i += 3) {
+    const r = (i * Math.PI) / 180;
+    dot(mid + 7 * Math.sin(r), mid - 7 * Math.cos(r));
+  }
+  const hand = (turns, length) => {
+    const r = turns * 2 * Math.PI;
+    for (let k = 0; k <= length; k += .25) dot(mid + k * Math.sin(r), mid - k * Math.cos(r));
+  };
+  hand(((a.h % 12) + a.m / 60) / 12, 3.6);
+  hand(a.m / 60, 5.6);
+  return Array.from({ length: SIZE * SIZE }, (_, i) => on.has(i));
 }
 
 // The city name hangs under the target; where a long headline reaches it, it steps aside
