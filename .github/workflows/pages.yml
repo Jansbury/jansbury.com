@@ -1,9 +1,15 @@
-# Deploys docs/ to GitHub Pages: on every push to main, and whenever Jans's latest push to any of
-# his repos (private ones included) is newer than the time the live site shows. That time is
-# docs/last-push.json; only the time is published, never a repo name. The read-only token
-# (secret PUSH_TOKEN: fine-grained, all repos, Metadata read) never leaves the check job.
+# Deploys docs/ to GitHub Pages: on every push to main, and whenever Jans's latest push is newer
+# than the time the live site shows. That time is docs/last-push.json; only the time is published,
+# never a repo name.
 #
-# The check runs hourly and when the pre-push hook on Jans's Mac asks for it. It takes a few
+# Where the time comes from, newest wins and the live time never steps backwards:
+# - the pre-push hook on Jans's Mac, which sends the time of any push from there, to any repo,
+#   org repos (hypercinema, Enorion) included
+# - the read-only token (secret PUSH_TOKEN: fine-grained, all repos, Metadata read), which sees
+#   only repos Jans owns; it never leaves the check job
+# - failing both, this repo's last commit
+#
+# The check runs hourly (GitHub often skips hours) and whenever the hook asks. It takes a few
 # seconds, and when the time hasn't moved nothing is built or deployed.
 name: Deploy
 
@@ -13,6 +19,11 @@ on:
   schedule:
     - cron: "7 * * * *" # off the hour, when GitHub's scheduler is less busy
   workflow_dispatch:
+    inputs:
+      at:
+        description: "Time of a push the token can't see, as 2026-12-03T02:05:54Z"
+        required: false
+        default: ""
 
 permissions:
   contents: read
@@ -34,21 +45,31 @@ jobs:
         env:
           PUSH_TOKEN: ${{ secrets.PUSH_TOKEN }}
           REPO_TOKEN: ${{ github.token }}
+          SENT: ${{ inputs.at }}
         run: |
-          # Without the token, or if GitHub doesn't answer, this repo's last commit stands in
-          at=""
-          if [ -n "$PUSH_TOKEN" ]; then
-            at=$(GH_TOKEN="$PUSH_TOKEN" gh api "/user/repos?affiliation=owner&sort=pushed&per_page=1" --jq '.[0].pushed_at' || true)
-          fi
-          [ -n "$at" ] || at=$(GH_TOKEN="$REPO_TOKEN" gh api "/repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA" --jq '.commit.committer.date')
+          # Times are UTC, to the second, ending in Z, so the newest is the one that sorts last.
+          # Anything not in that shape is dropped.
+          valid() { printf '%s\n' "$1" | grep -E '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$' || true; }
+          newest() { printf '%s\n' "$@" | { grep . || true; } | sort | tail -n 1; }
 
-          # A push to this repo always deploys. Otherwise only a newer time does; if the live
-          # file can't be read, deploy.
-          live=$(curl -fsS --max-time 10 "https://jansbury.com/last-push.json" | jq -r '.at' || true)
+          api=""
+          if [ -n "$PUSH_TOKEN" ]; then
+            api=$(GH_TOKEN="$PUSH_TOKEN" gh api "/user/repos?affiliation=owner&sort=pushed&per_page=1" --jq '.[0].pushed_at' || true)
+          fi
+          [ -n "$api" ] || api=$(GH_TOKEN="$REPO_TOKEN" gh api "/repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA" --jq '.commit.committer.date' || true)
+          api=$(valid "$api")
+          sent=$(valid "$SENT")
+          live=$(valid "$(curl -fsS --max-time 10 "https://jansbury.com/last-push.json" | jq -r '.at' || true)")
+
+          # The live time may already be newer than anything the token sees (an org push the hook
+          # sent), so it takes part too. A push to this repo always deploys; otherwise only a time
+          # newer than the live one does, and if the live file can't be read, deploy.
+          at=$(newest "$api" "$sent" "$live")
           changed=true
           if [ "$GITHUB_EVENT_NAME" != "push" ] && [ -n "$live" ] && [ "$live" = "$at" ]; then changed=false; fi
+          if [ -z "$at" ]; then echo "no push time found"; exit 1; fi
 
-          echo "latest $at, live ${live:-unknown}, deploy $changed"
+          echo "token ${api:-none}, hook ${sent:-none}, live ${live:-unknown}: deploy $changed with $at"
           echo "at=$at" >> "$GITHUB_OUTPUT"
           echo "changed=$changed" >> "$GITHUB_OUTPUT"
 
