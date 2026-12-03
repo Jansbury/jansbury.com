@@ -44,18 +44,16 @@ const handle = bar?.querySelector(".scrub");
 const still = matchMedia("(prefers-reduced-motion: reduce)");
 const pad = (n) => String(n).padStart(2, "0");
 
-// The visitor's city, hung under the target whose hands show their time:
-// "Europe/London" -> "you in london", "America/Los_Angeles" -> "you in los angeles". In NZ the
-// target and the digits agree, so it's just the city.
+// The visitor's city, hung under the target whose hands show their time: "Europe/London" ->
+// "london", "America/Los_Angeles" -> "los angeles". Just the name; they know it's theirs.
 // Zones with no city in them ("UTC", "Etc/GMT+5") get no label.
 const RENAMED = { calcutta: "kolkata", saigon: "ho chi minh", kiev: "kyiv", rangoon: "yangon", katmandu: "kathmandu" };
 const zone = Intl.DateTimeFormat().resolvedOptions().timeZone ?? "";
 if (hereEl && zone.includes("/") && !zone.startsWith("Etc/")) {
   const raw = zone.split("/").pop().replace(/_/g, " ").toLowerCase();
   const city = RENAMED[raw] ?? raw;
-  const name = ["Pacific/Auckland", "NZ", "Antarctica/McMurdo"].includes(zone) ? city : `you in ${city}`;
-  hereEl.textContent = name;
-  hereEl.style.setProperty("--n", name.length); // site.css tightens the spacing for long names
+  hereEl.textContent = city;
+  hereEl.style.setProperty("--n", city.length); // site.css tightens the spacing for long names
 }
 
 const fmt = new Intl.DateTimeFormat("en-NZ", {
@@ -161,6 +159,7 @@ function createMatrix(el) {
     shown = four;
     [...four].forEach((d, n) => { if (!spinning) digit(n, d); });
     light(colon, withColon ? COLON : NO_COLON);
+    matrix.classList.toggle("is-counting", !withColon); // no colon: its column closes up (site.css)
     light(half[0], LETTERS[top]);
     light(half[1], LETTERS[bottom]);
   };

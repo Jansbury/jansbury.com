@@ -137,6 +137,7 @@ button { -webkit-tap-highlight-color: transparent; }
 .dm { display: flex; justify-content: flex-end; gap: .16em; height: 1em; }
 .dm i { display: grid; grid-template-columns: repeat(5, 1fr); grid-template-rows: repeat(7, 1fr); width: .714em; }
 .dm i.colon { grid-template-columns: 1fr; width: .143em; }
+.dm.is-counting i.colon { display: none; } /* counting minutes, not telling the time: "114" with no gap where the colon was (clock.js) */
 .dm b { border-radius: 50%; background: var(--ink); scale: 0; transition: scale var(--t) var(--ease); }
 .dm b.on { scale: .8; }
 .dm.is-spinning b { transition-duration: 40ms; } /* the reels of a click on the time (clock.js) */
